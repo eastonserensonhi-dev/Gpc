@@ -1,0 +1,229 @@
+// ============================================================
+//  Rainbow Six Siege - Cronus Zen GPC Script
+//  Features: Anti-Recoil | Rapid Fire | Crouch Spam
+//  Compatible with: PS4/PS5/Xbox One/Series X|S/PC (XIM)
+//  Last Updated: 2026
+// ============================================================
+//
+//  BUTTON LAYOUT (Default - Xbox):
+//    Hold L2/LT (ADS) = Anti-Recoil active
+//    Hold R2/RT       = Rapid Fire active (semi-auto pistols)
+//    Tap L3/LS        = Toggle Crouch Spam ON/OFF
+//    Hold L3/LS       = Rapid Crouch Spam while held
+//
+//  OPERATOR SELECTOR (D-Pad while holding MENU/START):
+//    MENU + D-UP      = AR Operators (Ash, Sledge, Thermite, etc.)
+//    MENU + D-DOWN    = SMG Operators (Jager, Bandit, Vigil, etc.)
+//    MENU + D-LEFT    = LMG Operators (Gridlock, Finka, etc.)
+//    MENU + D-RIGHT   = Shotgun / Low Recoil (Pulse, Echo, etc.)
+//    MENU + A/X       = Pistol Mode (Rapid Fire only)
+// ============================================================
+
+define RAPID_FIRE_DELAY   = 40;   // ms between shots (lower = faster, min ~30)
+define CROUCH_SPAM_DELAY  = 80;   // ms per crouch toggle cycle
+define HOLD_CROUCH_DELAY  = 60;   // ms per crouch toggle when L3 held
+
+// Anti-Recoil Strengths per profile (Right Stick Y-axis down push)
+// Tune these to your TV/monitor sensitivity settings
+define AR_VERT_AR    = 18;   // Assault Rifle vertical
+define AR_HORIZ_AR   = 3;    // Assault Rifle horizontal drift
+define SMG_VERT_AR   = 14;   // SMG vertical
+define SMG_HORIZ_AR  = 2;    // SMG horizontal
+define LMG_VERT_AR   = 22;   // LMG vertical
+define LMG_HORIZ_AR  = 4;    // LMG horizontal
+define SG_VERT_AR    = 8;    // Shotgun / low recoil vertical
+define SG_HORIZ_AR   = 1;    // Shotgun horizontal
+define PISTOL_VERT   = 6;    // Pistol vertical
+
+// Controller button mappings (Xbox layout default)
+define BTN_FIRE      = XB1_RT;
+define BTN_ADS       = XB1_LT;
+define BTN_CROUCH    = XB1_RS;   // R3 = crouch/prone toggle in R6
+define BTN_CROUCH_L3 = XB1_LS;   // L3 = crouch spam toggle
+define BTN_MENU      = XB1_MENU;
+
+define DPAD_UP       = XB1_UP;
+define DPAD_DOWN     = XB1_DOWN;
+define DPAD_LEFT     = XB1_LEFT;
+define DPAD_RIGHT    = XB1_RIGHT;
+define BTN_A         = XB1_A;
+
+// ============================================================
+//  Variables
+// ============================================================
+int profile        = 0;   // 0=AR, 1=SMG, 2=LMG, 3=SG, 4=Pistol
+int crouch_toggle  = 0;   // 0=off, 1=spam active
+int crouch_timer   = 0;
+int crouch_state   = 0;   // current crouch button state
+int rf_timer       = 0;
+int rf_state       = 0;
+int recoil_v       = AR_VERT_AR;
+int recoil_h       = AR_HORIZ_AR;
+int led_color      = LED_1;
+
+// ============================================================
+//  INIT
+// ============================================================
+init {
+    set_val(TRACE_1, 0);
+    profile   = 0;
+    recoil_v  = AR_VERT_AR;
+    recoil_h  = AR_HORIZ_AR;
+    set_led(LED_1, TRUE);   // LED 1 = AR profile active
+}
+
+// ============================================================
+//  MAIN LOOP
+// ============================================================
+main {
+
+    // ── Profile Selection (MENU + D-Pad / A) ──────────────────
+    if(get_val(BTN_MENU)) {
+
+        if(event_press(DPAD_UP)) {
+            profile  = 0;
+            recoil_v = AR_VERT_AR;
+            recoil_h = AR_HORIZ_AR;
+            set_led(LED_1, TRUE);
+            set_led(LED_2, FALSE);
+            set_led(LED_3, FALSE);
+            set_led(LED_4, FALSE);
+        }
+        if(event_press(DPAD_DOWN)) {
+            profile  = 1;
+            recoil_v = SMG_VERT_AR;
+            recoil_h = SMG_HORIZ_AR;
+            set_led(LED_1, FALSE);
+            set_led(LED_2, TRUE);
+            set_led(LED_3, FALSE);
+            set_led(LED_4, FALSE);
+        }
+        if(event_press(DPAD_LEFT)) {
+            profile  = 2;
+            recoil_v = LMG_VERT_AR;
+            recoil_h = LMG_HORIZ_AR;
+            set_led(LED_1, FALSE);
+            set_led(LED_2, FALSE);
+            set_led(LED_3, TRUE);
+            set_led(LED_4, FALSE);
+        }
+        if(event_press(DPAD_RIGHT)) {
+            profile  = 3;
+            recoil_v = SG_VERT_AR;
+            recoil_h = SG_HORIZ_AR;
+            set_led(LED_1, FALSE);
+            set_led(LED_2, FALSE);
+            set_led(LED_3, FALSE);
+            set_led(LED_4, TRUE);
+        }
+        if(event_press(BTN_A)) {
+            profile  = 4;
+            recoil_v = PISTOL_VERT;
+            recoil_h = 0;
+            set_led(LED_1, TRUE);
+            set_led(LED_2, TRUE);
+            set_led(LED_3, FALSE);
+            set_led(LED_4, FALSE);
+        }
+    }
+
+    // ── Crouch Spam Toggle (tap L3 to toggle on/off) ──────────
+    if(event_press(BTN_CROUCH_L3)) {
+        // Short tap = toggle crouch spam
+        // Hold detection handled below
+        crouch_toggle = !crouch_toggle;
+        if(crouch_toggle) {
+            set_led(LED_4, TRUE);
+        } else {
+            // restore LED to profile state
+            if(profile == 3) {
+                set_led(LED_4, TRUE);
+            } else {
+                set_led(LED_4, FALSE);
+            }
+        }
+        // Consume the button press so it doesn't move character
+        set_val(BTN_CROUCH_L3, 0);
+    }
+
+    // Hold L3 = force rapid crouch spam while held (no toggle)
+    if(get_val(BTN_CROUCH_L3) && !event_press(BTN_CROUCH_L3)) {
+        crouch_timer = crouch_timer + get_rtime();
+        if(crouch_timer >= HOLD_CROUCH_DELAY) {
+            crouch_timer = 0;
+            crouch_state = !crouch_state;
+        }
+        set_val(XB1_RS, crouch_state ? 100 : 0);
+        set_val(BTN_CROUCH_L3, 0);
+    }
+    // Automated crouch spam when toggled ON and not holding L3
+    else if(crouch_toggle && !get_val(BTN_CROUCH_L3)) {
+        crouch_timer = crouch_timer + get_rtime();
+        if(crouch_timer >= CROUCH_SPAM_DELAY) {
+            crouch_timer = 0;
+            crouch_state = !crouch_state;
+        }
+        set_val(XB1_RS, crouch_state ? 100 : 0);
+    }
+    // Not crouching — reset timer
+    else if(!get_val(BTN_CROUCH_L3) && !crouch_toggle) {
+        crouch_timer = 0;
+    }
+
+    // ── Rapid Fire (RT only, no ADS — semi-auto pistol / DMR) ─
+    if(profile == 4 && get_val(BTN_FIRE) && !get_val(BTN_ADS)) {
+        rf_timer = rf_timer + get_rtime();
+        if(rf_timer >= RAPID_FIRE_DELAY) {
+            rf_timer = 0;
+            rf_state = !rf_state;
+        }
+        set_val(BTN_FIRE, rf_state ? 100 : 0);
+    } else {
+        rf_timer = 0;
+    }
+
+    // ── Anti-Recoil (active while ADS + firing) ───────────────
+    if(get_val(BTN_ADS) && get_val(BTN_FIRE)) {
+        // Vertical compensation — push right stick down
+        set_val(XB1_RY, clamp(
+            get_val(XB1_RY) + recoil_v,
+            -100, 100
+        ));
+        // Horizontal drift compensation (right)
+        if(recoil_h > 0) {
+            set_val(XB1_RX, clamp(
+                get_val(XB1_RX) + recoil_h,
+                -100, 100
+            ));
+        }
+    }
+
+}
+
+// ============================================================
+//  OPERATOR REFERENCE
+// ============================================================
+//  Profile 0 — AR  (LED 1):
+//    Attackers: Ash, Sledge, Thermite, Hibana, Nomad, Gridlock,
+//               Flores, Zero, Sens, Grim, Ram, Deimos, Striker
+//    Defenders: Bandit, Jager (AR), Vigil (AR), Warden,
+//               Frost, Goyo, Echo (DMR), Maestro
+//
+//  Profile 1 — SMG (LED 2):
+//    Attackers: Twitch, Lion, Finka, Dokkaebi, Jackal, Iana,
+//               Ace, Thunderbird, Azami, Solis, Fenrir, Tubarão,
+//               Skopos
+//    Defenders: Smoke, Castle, Pulse, Caveira, Valkyrie, Ela,
+//               Mozzie, Jager (SMG), Aruni, Thorn, Solis, Sens
+//
+//  Profile 2 — LMG (LED 3):
+//    Gridlock (M249), Finka (Spear .308), Doc (MP5 burst→use AR)
+//
+//  Profile 3 — Shotgun / Low Recoil (LED 4):
+//    Sledge (M590A1), Ash (Breacher), Fuze, Hibana, Kapkan,
+//    Rook, Doc, Pulse (M1014)
+//
+//  Profile 4 — Pistol + Rapid Fire (LED 1+2):
+//    All operators secondary pistols
+//    (P226, D-50, LFP586, PRB92, 5.7 USG, PMM, etc.)
+// ============================================================
